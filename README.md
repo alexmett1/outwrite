@@ -1,5 +1,7 @@
 # Outwrite
 
+**Live demo:** https://outwrite-rho.vercel.app (turn on demo mode in Settings to try it without AI)
+
 Outwrite is a local-first outbound workspace. It helps salespeople write personalized outreach in their **own** writing style, learned from samples they provide, instead of generic AI copy.
 
 Features: prospects, writing samples, AI writing-profile analysis, a Composer for cold emails, follow-ups and LinkedIn messages with local quality feedback, a draft library, JSON backup and import, CSV export, a no-key demo mode and workspace reset. Outwrite never sends email for you: you copy the draft and send it yourself.
