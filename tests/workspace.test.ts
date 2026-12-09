@@ -5,6 +5,12 @@ import {
   parseComposerSession,
   saveComposerSession,
 } from "@/lib/composer-session";
+import {
+  EXAMPLE_PROSPECT_ID,
+  exampleComposerSession,
+  exampleProfile,
+  exampleProspects,
+} from "@/lib/demo/example-data";
 import { loadWorkspace, saveWorkspace, STORAGE_KEY } from "@/lib/storage";
 import { createEmptyWorkspace, parseWorkspace } from "@/lib/workspace-schema";
 
@@ -180,5 +186,24 @@ describe("composer session", () => {
     expect(loadComposerSession()?.objective).toBe("Call");
     clearComposerSession();
     expect(loadComposerSession()).toBeNull();
+  });
+});
+
+describe("sample data for reviewers", () => {
+  const now = "2026-01-01T00:00:00.000Z";
+
+  it("builds an approved heuristic profile that survives workspace validation", () => {
+    const profile = exampleProfile(now);
+    expect(profile).toMatchObject({ approved: true, source: "heuristic" });
+    const parsed = parseWorkspace({ ...createEmptyWorkspace(), profile });
+    expect(parsed?.profile).toEqual(profile);
+  });
+
+  it("prefills the Composer for an example prospect that exists", () => {
+    const session = exampleComposerSession();
+    expect(exampleProspects(now).some((p) => p.id === EXAMPLE_PROSPECT_ID)).toBe(true);
+    expect(parseComposerSession(session)).toEqual(session);
+    expect(session.objective.length).toBeGreaterThan(0);
+    expect(session.draft).toBeNull();
   });
 });

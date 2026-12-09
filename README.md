@@ -1,10 +1,28 @@
 # Outwrite
 
-**Live demo:** https://outwrite-rho.vercel.app (turn on demo mode in Settings to try it without AI)
+**Live demo:** https://outwrite-rho.vercel.app. On an empty workspace, select **Try with sample data** on Overview, then **Write draft**: two clicks to a draft, no sign-up.
 
 Outwrite is a local-first outbound workspace. It helps salespeople write personalized outreach in their **own** writing style, learned from samples they provide, instead of generic AI copy.
 
+## Why it exists
+
+I built Outwrite as an independent project after 2.5 years in B2B sales. Drafts from a general-purpose chatbot tend to sound the same for everyone who uses one. Outwrite starts from samples of the sender's own writing instead, so drafts keep their phrasing, length and sign-off.
+
+**Who it's for:** salespeople and job seekers who write a lot of one-to-one outreach. I use it to write to hiring managers. By my own estimate, it saves me about two hours a day; that is not a measured figure.
+
+**Status:** a working prototype with no outside users yet, and no usage, cost or latency instrumentation. There are no outcome metrics to report.
+
 Features: prospects, writing samples, AI writing-profile analysis, a Composer for cold emails, follow-ups and LinkedIn messages with local quality feedback, a draft library, JSON backup and import, CSV export, a no-key demo mode and workspace reset. Outwrite never sends email for you: you copy the draft and send it yourself.
+
+## Try it in two clicks
+
+On an empty workspace, Overview shows **Try with sample data** ([`overview-dashboard.tsx`](src/components/overview/overview-dashboard.tsx)). One click:
+1. adds three fictional prospects and three writing samples ([`example-data.ts`](src/lib/demo/example-data.ts))
+2. adds a voice profile built from those samples by the local analyser, pre-approved because it describes example writing (profiles built from your own samples still start as "Needs review")
+3. opens the Composer with the first prospect and an objective filled in, through the Composer's per-tab session ([`composer-session.ts`](src/lib/composer-session.ts))
+4. switches on demo mode only if the server has confirmed live AI is unavailable
+
+Then select **Write draft**. Settings removes the example prospects and samples without touching your own data; the example profile can be deleted or re-analysed in My Voice.
 
 ## Try it without an API key
 
@@ -125,6 +143,40 @@ tests/                    Vitest suites (storage, validation, backup, quality, d
 - Visitors are keyed by a SHA-256 hash of their IP address, so raw IPs are never stored. Keys expire with their window.
 - If Upstash is not configured, or fails or times out (2 seconds), the in-memory limiter takes over. It applies per instance and resets on cold start, but limiting never switches off.
 
+## Design decisions and trade-offs
+
+The workflow: **My Voice** (samples and profile) → **Prospects** (research notes) → **Composer** (draft, edit, check) → **Library** (saved drafts).
+
+| Decision | What it buys | What it costs |
+| --- | --- | --- |
+| All workspace data in `localStorage` ([`storage.ts`](src/lib/storage.ts)); no accounts, database or payments | Nothing to sign up for; prospect notes stay on the device unless a live request needs them | One device per workspace; moving means export and import |
+| Server route handlers proxy OpenAI ([`src/app/api/ai/`](src/app/api/ai)) | The key never reaches the browser; limits and validation run in one place | Every live request costs money, so it needs rate limits and a global cap |
+| Plain `fetch` with Structured Outputs, no SDK ([`openai.ts`](src/lib/server/openai.ts)) | Four runtime dependencies in total (Next.js, React, React DOM, Lucide); malformed output is rejected, not patched | Provider-specific features must be written by hand |
+| Default model `gpt-4.1-mini` ([`config.ts`](src/lib/server/config.ts)) | A small, cheaper model the prompts were tuned against | Cost per draft and latency were not measured |
+| Quality checks run locally, not by the model ([`quality.ts`](src/lib/quality.ts)) | Feedback is instant, free and stays accurate while the user edits | They check style, not truth |
+| No send button | A person reads and copies every draft | Sending is a manual step |
+| Demo mode in the browser ([`src/lib/demo/`](src/lib/demo)) | Anyone can try the workflow with no key and no cost | Template drafts read more mechanically than AI drafts |
+
+**Not built:** sending email, CRM sync, multi-user accounts, analytics.
+
+## Guardrails and failure modes
+
+| Failure | What happens | Where |
+| --- | --- | --- |
+| Invented facts about the prospect | Prompt rules forbid invented news, metrics, funding, hiring, tools, mutual contacts and prior conversations; pain points must be phrased as questions | [`prompts.ts`](src/lib/server/prompts.ts) |
+| Claimed personalization the draft doesn't contain | Each "Details used" excerpt must appear word for word in the draft, or it is dropped | [`compose/route.ts`](src/app/api/ai/compose/route.ts) |
+| Instructions hidden in samples or notes | User data is sent as JSON inside `<reference_data>`; the system prompt says never to follow instructions found there | [`prompts.ts`](src/lib/server/prompts.ts) |
+| Off-voice drafts | The profile must be reviewed and approved before the Composer uses it; samples are always sent too | [`composer-view.tsx`](src/components/composer/composer-view.tsx) |
+| Generic or overlong drafts | 15 local checks: length, placeholders, generic and hype phrases, self-intros, calls to action, personalization, subject line | [`quality.ts`](src/lib/quality.ts) |
+| Bad or oversized input | Type and length checks on every field; bodies over 100 KB get 413; invalid fields get 400 | [`validate-request.ts`](src/lib/server/validate-request.ts), [`limits.ts`](src/lib/limits.ts) |
+| Abuse or runaway cost | 5 requests per minute and 40 per day per IP, 500 per day in total | [`guard.ts`](src/lib/server/guard.ts), [`config.ts`](src/lib/server/config.ts) |
+| Refusal, truncation, timeout, malformed JSON | A readable error (502 or 504); the current draft is kept | [`openai.ts`](src/lib/server/openai.ts) |
+| Corrupt local data | Unreadable data is copied aside and an empty workspace starts, with a banner | [`storage.ts`](src/lib/storage.ts) |
+
+**The human check.** No check verifies facts. For AI drafts, the "Details used from your notes" panel tells the user to check every claim before sending ([`draft-panel.tsx`](src/components/composer/draft-panel.tsx)). Nothing is ever sent automatically.
+
+**What is and isn't logged.** Message content is never logged. The server logs the provider's HTTP status on failure ([`openai.ts`](src/lib/server/openai.ts)) and the message of unexpected errors ([`guard.ts`](src/lib/server/guard.ts)). Rate-limit counters are kept per hashed IP in Upstash, or per raw IP in memory, and expire with their window.
+
 ## Data privacy
 
 - Workspace data lives only in this browser. Clearing site data removes it, so export a JSON backup from Settings. Imported backups are read in the browser and never uploaded, and they are validated before they replace anything.
@@ -133,9 +185,10 @@ tests/                    Vitest suites (storage, validation, backup, quality, d
 
 ## Testing
 
-`npm test` runs 57 Vitest tests in a Node environment, with no browser and no network:
+`npm test` runs 59 Vitest tests in a Node environment, with no browser and no network:
 
 - **Storage and schema:** round trips, malformed and duplicate records, corrupt-data recovery, throwing storage and a full quota, Composer session parsing.
+- **Sample data:** the example profile passes workspace validation, and the prefilled Composer session points at an example prospect that exists.
 - **Data:** website normalisation, `javascript:` link blocking, form validation, backup parse and serialise, CSV quoting and formula-injection escaping.
 - **Writing:** every quality check, and the demo composer and analyser. Includes a check that nothing is invented when research notes are empty.
 - **AI server:** the rate limiter's windows, global cap and "rejected requests are not counted" rule; request validation; prompt construction, which asserts that injected text only appears inside `<reference_data>`. Also the route handlers end to end with a mocked `fetch`: 503 without a key, 403 cross-origin, 400 and 413 for bad input, 429 with `Retry-After`, LinkedIn's null subject, provider failures, and clamping of model output.
@@ -182,4 +235,7 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs typecheck, lint
 - **Prompt quality depends on the model.** The prompts were tuned against `gpt-4.1-mini` over several rounds of live tests: cold, follow-up, LinkedIn, regenerate, a prospect with no notes, and a prompt-injection attempt in research notes, which the model ignored. That is a small sample, not an evaluation set, so check drafts before sending.
 - **"Details used" can under-report.** The panel only lists passages the model quoted exactly, and the server verifies each one against the draft. A fact the model paraphrased won't be listed.
 - **Demo mode is a stand-in.** Template drafts follow the rules, never invent facts and pick up your greeting and sign-off, but they read more mechanically than AI drafts.
+- **No quality check verifies facts.** The checks cover style only. Truthfulness rests on the prompt rules, the excerpt check and the person reading the draft.
+- **No usage data.** There is no instrumentation for usage, cost per draft or latency, and no outside users yet.
+- **Rate limiting keys on IP.** The Upstash key is an unsalted SHA-256 of the IP, which is easy to reverse for IPv4. Requests that arrive without an IP header share one bucket.
 - **No end-to-end browser test suite.** UI behaviour was checked by hand (see Testing). The pure logic and API routes are covered by unit tests.

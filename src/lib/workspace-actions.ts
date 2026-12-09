@@ -3,10 +3,16 @@
 // All workspace mutations live here so pages stay presentational and every
 // change goes through the same persisted update path.
 
-import { clearComposerSession } from "./composer-session";
+import { clearComposerSession, saveComposerSession } from "./composer-session";
 import { SAMPLE_LIMITS } from "./limits";
 import type { ProfileFields } from "./ai-contract";
-import { DEMO_PREFIX, exampleProspects, exampleSamples } from "./demo/example-data";
+import {
+  DEMO_PREFIX,
+  exampleComposerSession,
+  exampleProfile,
+  exampleProspects,
+  exampleSamples,
+} from "./demo/example-data";
 import type { Draft, MessageType, ProspectStatus, Settings, Workspace } from "./types";
 import { createId, nowIso } from "./utils";
 import type { ProspectInput, SampleInput } from "./validation";
@@ -170,6 +176,18 @@ export function loadExampleData() {
       ],
     };
   });
+}
+
+/**
+ * One-click reviewer setup: example prospects and samples, an example voice
+ * profile (only if there is no profile yet), and Composer inputs prefilled for
+ * the first example prospect. Existing records are untouched.
+ */
+export function loadSampleWorkspace() {
+  loadExampleData();
+  const now = nowIso();
+  updateWorkspace((ws) => (ws.profile ? ws : { ...ws, profile: exampleProfile(now) }));
+  saveComposerSession(exampleComposerSession());
 }
 
 /** Removes every example record. Drafts written for example prospects are kept, unlinked. */

@@ -2,9 +2,16 @@
 // All ids start with DEMO_PREFIX so they can be removed cleanly later.
 // The people and companies are fictional.
 
-import type { Prospect, WritingSample } from "../types";
+import type { ComposerSession } from "../composer-session";
+import type { Prospect, WritingProfile, WritingSample } from "../types";
+import { analyzeLocally } from "./analyze";
 
 export const DEMO_PREFIX = "demo-";
+
+/** The prospect and objective the "Try with sample data" flow opens the Composer with. */
+export const EXAMPLE_PROSPECT_ID = `${DEMO_PREFIX}prospect-1`;
+export const EXAMPLE_OBJECTIVE =
+  "Book a 15-minute call about helping new SDRs ramp faster with coaching from their own calls.";
 
 export function exampleProspects(now: string): Prospect[] {
   const base = { createdAt: now, updatedAt: now, website: "" };
@@ -69,4 +76,27 @@ export function exampleSamples(now: string): WritingSample[] {
         "Hi Morgan, congrats on the new role. Onboarding a sales team in your first quarter is a lot. I work with enablement leads on exactly that and I'm happy to share what's worked for others.\n\nWorth 15 minutes next week?\n\nAlex",
     },
   ];
+}
+
+/**
+ * A voice profile built from the example samples with the local heuristic
+ * analyser. It is pre-approved because it describes fictional example writing;
+ * profiles built from a user's own samples still start as "Needs review".
+ */
+export function exampleProfile(now: string): WritingProfile {
+  const fields = analyzeLocally(exampleSamples(now).map(({ title, content }) => ({ title, content })));
+  return { ...fields, approved: true, source: "heuristic", generatedAt: now, updatedAt: now };
+}
+
+/** Composer inputs for the "Try with sample data" flow: prospect and objective prefilled, no draft yet. */
+export function exampleComposerSession(): ComposerSession {
+  return {
+    prospectId: EXAMPLE_PROSPECT_ID,
+    messageType: "cold_email",
+    voice: "profile",
+    objective: EXAMPLE_OBJECTIVE,
+    previousMessage: "",
+    savedId: null,
+    draft: null,
+  };
 }

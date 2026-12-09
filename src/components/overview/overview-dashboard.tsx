@@ -2,15 +2,18 @@
 
 import { Check, Circle, FileText, Users } from "lucide-react";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { isLive } from "@/components/ui/live-status";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useAiStatus } from "@/lib/ai-client";
+import { EXAMPLE_PROSPECT_ID } from "@/lib/demo/example-data";
 import { MESSAGE_TYPE_LABELS, PROSPECT_STATUS_LABELS } from "@/lib/labels";
 import { analysisReadiness } from "@/lib/limits";
 import type { Workspace } from "@/lib/types";
 import { formatRelative } from "@/lib/utils";
-import { loadExampleData } from "@/lib/workspace-actions";
+import { loadSampleWorkspace, updateSettings } from "@/lib/workspace-actions";
 import { useHydrated, useWorkspace } from "@/lib/workspace-store";
 
 const RECENT_LIMIT = 5;
@@ -152,6 +155,16 @@ function plural(n: number, word: string): string {
 }
 
 function GettingStarted({ ws }: { ws: Workspace }) {
+  const aiStatus = useAiStatus();
+  // Runs before the link navigates. Demo mode is switched on only when the server
+  // has confirmed live AI is unavailable; while the status is still loading, the
+  // Composer's own note offers demo mode if it turns out to be needed.
+  const trySampleData = () => {
+    loadSampleWorkspace();
+    const unavailable =
+      aiStatus.state === "error" || (aiStatus.state === "ready" && !isLive(aiStatus));
+    if (unavailable) updateSettings({ demoMode: true });
+  };
   const steps = [
     { done: analysisReadiness(ws.samples).ready, label: "Add a few writing samples", href: "/voice" },
     { done: Boolean(ws.profile?.approved), label: "Analyze and approve your writing profile", href: "/voice" },
@@ -186,10 +199,19 @@ function GettingStarted({ ws }: { ws: Workspace }) {
         </ol>
         {isEmpty && (
           <div className="flex flex-col gap-2 rounded-md bg-surface-muted p-3 text-[12px] text-fg-muted sm:max-w-64">
-            <p>Just exploring? Load three fictional prospects and writing samples. You can remove them in Settings.</p>
-            <Button size="sm" onClick={loadExampleData} className="self-start">
-              Load example data
-            </Button>
+            <p>
+              Just exploring? Load fictional writing samples, a voice profile and three prospects, then
+              open a prefilled draft. You can remove the examples in Settings.
+            </p>
+            <ButtonLink
+              size="sm"
+              variant="primary"
+              href={`/composer?prospect=${EXAMPLE_PROSPECT_ID}`}
+              onClick={trySampleData}
+              className="self-start"
+            >
+              Try with sample data
+            </ButtonLink>
           </div>
         )}
       </div>
