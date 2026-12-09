@@ -48,14 +48,27 @@ export function getUpstashConfig(): UpstashConfig | null {
   return url && token ? { url: url.replace(/\/$/, ""), token } : null;
 }
 
-/** Visitor identifiers (IP addresses) are hashed so raw IPs are never stored. */
-async function hashClient(clientKey: string): Promise<string> {
-  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(clientKey));
+/**
+ * Visitor identifiers (IP addresses) are hashed with a keyed HMAC-SHA-256, so raw
+ * IPs are never stored and the stored keys can't be reversed by hashing every
+ * IPv4 address. The key is RATE_LIMIT_HASH_SECRET when set, otherwise the
+ * Upstash token, which is already a server-only secret wherever this runs.
+ */
+export async function hashClient(clientKey: string, secret: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
+    "sign",
+  ]);
+  const bytes = await crypto.subtle.sign("HMAC", key, enc.encode(clientKey));
   return Array.from(new Uint8Array(bytes).slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+function hashSecret(config: UpstashConfig): string {
+  return process.env.RATE_LIMIT_HASH_SECRET?.trim() || config.token;
+}
+
 async function checkUpstash(config: UpstashConfig, clientKey: string, limits: Limits): Promise<RateLimitResult> {
-  const id = await hashClient(clientKey);
+  const id = await hashClient(clientKey, hashSecret(config));
   const keys = [`${PREFIX}:m:${id}`, `${PREFIX}:d:${id}`, `${PREFIX}:global`];
   const args = [limits.perMinute, limits.perDay, limits.globalPerDay, MINUTE_MS, DAY_MS, DAY_MS];
 

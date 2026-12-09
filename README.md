@@ -140,7 +140,7 @@ tests/                    Vitest suites (storage, validation, backup, quality, d
 **Rate-limit storage** ([`shared-rate-limit.ts`](src/lib/server/shared-rate-limit.ts)):
 - With Upstash configured, counts live in Redis and hold across every serverless instance and cold start.
 - Each request runs one Lua script over Upstash's REST API. The script checks the minute, day and global windows and increments them only if all three have room, so concurrent requests can't overshoot. It uses `fetch`, with no SDK.
-- Visitors are keyed by a SHA-256 hash of their IP address, so raw IPs are never stored. Keys expire with their window.
+- Visitors are keyed by a salted hash (HMAC-SHA-256) of their IP address, so raw IPs are never stored and keys can't be reversed by hashing every IPv4 address. The salt is `RATE_LIMIT_HASH_SECRET` if set, otherwise the Upstash token. Keys expire with their window.
 - If Upstash is not configured, or fails or times out (2 seconds), the in-memory limiter takes over. It applies per instance and resets on cold start, but limiting never switches off.
 
 ## Design decisions and trade-offs
@@ -185,14 +185,14 @@ The workflow: **My Voice** (samples and profile) → **Prospects** (research not
 
 ## Testing
 
-`npm test` runs 59 Vitest tests in a Node environment, with no browser and no network:
+`npm test` runs 61 Vitest tests in a Node environment, with no browser and no network:
 
 - **Storage and schema:** round trips, malformed and duplicate records, corrupt-data recovery, throwing storage and a full quota, Composer session parsing.
 - **Sample data:** the example profile passes workspace validation, and the prefilled Composer session points at an example prospect that exists.
 - **Data:** website normalisation, `javascript:` link blocking, form validation, backup parse and serialise, CSV quoting and formula-injection escaping.
 - **Writing:** every quality check, and the demo composer and analyser. Includes a check that nothing is invented when research notes are empty.
 - **AI server:** the rate limiter's windows, global cap and "rejected requests are not counted" rule; request validation; prompt construction, which asserts that injected text only appears inside `<reference_data>`. Also the route handlers end to end with a mocked `fetch`: 503 without a key, 403 cross-origin, 400 and 413 for bad input, 429 with `Retry-After`, LinkedIn's null subject, provider failures, and clamping of model output.
-- **Shared rate limiter:** the request sent to Upstash (one atomic EVAL, hashed keys, no raw IP), mapping a full window to a 429 with the right `Retry-After`, and falling back to per-instance limits when Upstash errors.
+- **Shared rate limiter:** the request sent to Upstash (one atomic EVAL, salted hashed keys, no raw IP), mapping a full window to a 429 with the right `Retry-After`, and falling back to per-instance limits when Upstash errors.
 
 The UI was tested by hand in Chrome against the production build:
 - keyboard-only use of every page, dialog focus and focus return
@@ -237,5 +237,5 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs typecheck, lint
 - **Demo mode is a stand-in.** Template drafts follow the rules, never invent facts and pick up your greeting and sign-off, but they read more mechanically than AI drafts.
 - **No quality check verifies facts.** The checks cover style only. Truthfulness rests on the prompt rules, the excerpt check and the person reading the draft.
 - **No usage data.** There is no instrumentation for usage, cost per draft or latency, and no outside users yet.
-- **Rate limiting keys on IP.** The Upstash key is an unsalted SHA-256 of the IP, which is easy to reverse for IPv4. Requests that arrive without an IP header share one bucket.
+- **Rate limiting keys on IP.** Requests that arrive without an IP header share one bucket.
 - **No end-to-end browser test suite.** UI behaviour was checked by hand (see Testing). The pure logic and API routes are covered by unit tests.

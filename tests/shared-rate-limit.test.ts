@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as composePOST } from "@/app/api/ai/compose/route";
 import { resetRateLimits } from "@/lib/server/rate-limit";
-import { getUpstashConfig, limitRequest, resetFallbackWarning } from "@/lib/server/shared-rate-limit";
+import { getUpstashConfig, hashClient, limitRequest, resetFallbackWarning } from "@/lib/server/shared-rate-limit";
 
 const UPSTASH = "https://example-upstash.test";
 const limits = { perMinute: 2, perDay: 40, globalPerDay: 500 };
@@ -51,6 +51,7 @@ beforeEach(() => {
   vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "upstash-token");
   vi.stubEnv("KV_REST_API_URL", "");
   vi.stubEnv("KV_REST_API_TOKEN", "");
+  vi.stubEnv("RATE_LIMIT_HASH_SECRET", "");
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -84,6 +85,31 @@ describe("shared rate limiter", () => {
     expect(command.slice(6)).toEqual(["2", "40", "500", "60000", "86400000", "86400000"]);
     // The raw IP address is never sent to Redis.
     expect(init.body).not.toContain("203.0.113.7");
+  });
+
+  it("keys clients with a salted hash, not a plain SHA-256 of the IP", async () => {
+    const ip = "203.0.113.7";
+    const plain = Array.from(
+      new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip))).slice(0, 16),
+      (b) => b.toString(16).padStart(2, "0"),
+    ).join("");
+    const a = await hashClient(ip, "secret-a");
+    expect(a).toMatch(/^[0-9a-f]{32}$/);
+    expect(a).not.toBe(plain);
+    expect(await hashClient(ip, "secret-a")).toBe(a);
+    expect(await hashClient(ip, "secret-b")).not.toBe(a);
+  });
+
+  it("uses RATE_LIMIT_HASH_SECRET when set, otherwise the Upstash token", async () => {
+    const keyFor = async () => {
+      const fn = mockFetch(() => Response.json({ result: [0, 0] }));
+      await limitRequest("203.0.113.7", limits);
+      const [[, init]] = upstashCalls(fn);
+      return (JSON.parse(init.body as string) as string[])[3];
+    };
+    expect(await keyFor()).toBe(`outwrite:rl:m:${await hashClient("203.0.113.7", "upstash-token")}`);
+    vi.stubEnv("RATE_LIMIT_HASH_SECRET", "dedicated-secret");
+    expect(await keyFor()).toBe(`outwrite:rl:m:${await hashClient("203.0.113.7", "dedicated-secret")}`);
   });
 
   it("maps a full window to a client or global limit with the remaining time", async () => {
