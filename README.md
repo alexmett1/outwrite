@@ -8,7 +8,7 @@ Outwrite is a local-first outbound workspace. It helps salespeople write persona
 
 I built Outwrite as an independent project after 2.5 years in B2B sales. Drafts from a general-purpose chatbot tend to sound the same for everyone who uses one. Outwrite starts from samples of the sender's own writing instead, so drafts keep their phrasing, length and sign-off.
 
-**Who it's for:** salespeople and job seekers who write a lot of one-to-one outreach. I use it to write to hiring managers. By my own estimate, it saves me about two hours a day; that is not a measured figure.
+**Who it's for:** salespeople and job seekers who write a lot of one-to-one outreach. I use it for my own outreach. By my own estimate, it saves me about two hours a day; that is not a measured figure.
 
 **Status:** a working prototype with no outside users yet, and no usage, cost or latency instrumentation. There are no outcome metrics to report.
 
